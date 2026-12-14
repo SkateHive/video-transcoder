@@ -28,6 +28,9 @@ const logger = new TranscodeLogger();
 
 const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || 'https://skatehive.app,http://localhost:3000,http://localhost:19006,https://*.vercel.app').split(',').map(s => s.trim()).filter(Boolean);
 const MOBILE_UPLOAD_TOKEN = process.env.MOBILE_UPLOAD_TOKEN || '';
+const ALLOW_ORIGINLESS = (process.env.ALLOW_ORIGINLESS || 'true').toLowerCase() !== 'false';
+// Bearer token that unlocks the full /logs view (client IP, device details). Without it /logs is redacted.
+const DASHBOARD_TOKEN = process.env.DASHBOARD_TOKEN || '';
 const MAX_SAFE_SHORT_EDGE = 1080;
 const MAX_SAFE_LONG_EDGE = 1920;
 const MOBILE_SAFE_SCALE_FILTER = "scale=w='min(iw,1080)':h='min(ih,1920)':force_original_aspect_ratio=decrease,scale=w='trunc(iw/2)*2':h='trunc(ih/2)*2'";
@@ -48,7 +51,9 @@ function getRequestAccess(req) {
   const hasAllowedOrigin = !!origin && isOriginAllowed(origin);
   const isMobileTokenValid = !!MOBILE_UPLOAD_TOKEN && mobileToken === MOBILE_UPLOAD_TOKEN;
   const isOriginlessRequest = !origin; // native mobile / server-to-server often send no Origin
-  const allowed = hasAllowedOrigin || isMobileTokenValid || isOriginlessRequest;
+  // Originless calls stay allowed by default (current mobile builds send no Origin and no key). Once every
+  // client sends X-Skatehive-Upload-Key, set ALLOW_ORIGINLESS=false so a bare curl can no longer upload.
+  const allowed = hasAllowedOrigin || isMobileTokenValid || (isOriginlessRequest && ALLOW_ORIGINLESS);
   return { allowed, origin, hasAllowedOrigin, isMobileTokenValid, isOriginlessRequest, clientType };
 }
 
@@ -226,6 +231,10 @@ app.use((req, res, next) => {
 const PORT = process.env.PORT || 8080;
 const PINATA_JWT = process.env.PINATA_JWT;
 const PINATA_GATEWAY = process.env.PINATA_GATEWAY || 'https://ipfs.skatehive.app/ipfs';
+// Pinning API base. Defaults to Pinata; point it at the self-hosted, Pinata-compatible service
+// (e.g. https://pin.skatehive.app) to move uploads off Pinata with no other change.
+const PINATA_API_URL = (process.env.PINATA_API_URL || 'https://api.pinata.cloud').replace(/\/+$/, '');
+const PIN_FILE_URL = `${PINATA_API_URL}/pinning/pinFileToIPFS`;
 const PINATA_GROUP_VIDEOS = process.env.PINATA_GROUP_VIDEOS || null;
 // F3 (server-side thumbnails): shared secret guarding POST /thumbnail. The
 // caller (skatehive-api) must send the same value as x-thumbnail-secret.
@@ -525,9 +534,24 @@ function closeJobLater(requestId, delayMs = 5000) {
 }
 
 // Dashboard endpoints
-app.get('/logs', (_req, res) => {
-  const limit = parseInt(_req.query.limit) || 10;
-  const logs = logger.getLogsForDashboard(limit);
+const REDACTED_LOG_FIELDS = ['clientIP', 'deviceInfo', 'userHP', 'viewport', 'connectionType', 'correlationId'];
+function hasDashboardToken(req) {
+  if (!DASHBOARD_TOKEN) return false;
+  const given = Buffer.from((req.get('Authorization') || '').replace(/^Bearer\s+/i, ''));
+  const want = Buffer.from(DASHBOARD_TOKEN);
+  return given.length === want.length && crypto.timingSafeEqual(given, want);
+}
+
+app.get('/logs', (req, res) => {
+  const limit = Math.min(Math.max(parseInt(req.query.limit) || 10, 1), 100);
+  let logs = logger.getLogsForDashboard(limit);
+  if (!hasDashboardToken(req)) {
+    logs = logs.map(log => {
+      const out = { ...log };
+      for (const k of REDACTED_LOG_FIELDS) delete out[k];
+      return out;
+    });
+  }
   res.json({ logs, stats: logger.getStats() });
 });
 
@@ -652,7 +676,7 @@ async function uploadThumbnailToPinata(thumbPath, creator) {
     form.append('pinataOptions', JSON.stringify({ cidVersion: 1 }));
 
     const resp = await axios.post(
-      'https://api.pinata.cloud/pinning/pinFileToIPFS',
+      PIN_FILE_URL,
       form,
       {
         headers: {
@@ -894,12 +918,18 @@ function runFfmpeg(args, requestId = 'unknown', totalDuration = 0) {
   });
 }
 
-// POST /transcode  (multipart form fields: video [required], creator [optional], thumbnail [optional], platform [optional], deviceInfo [optional])
-app.post('/transcode', upload.single('video'), async (req, res) => {
+// Reject before multer streams the body to disk (up to MAX_UPLOAD_MB).
+function requireUploadAccess(req, res, next) {
   const access = req.skatehiveAccess || getRequestAccess(req);
   if (!access.allowed) {
+    res.set('Connection', 'close');
     return res.status(403).json({ ok: false, error: 'Request origin not allowed' });
   }
+  next();
+}
+
+// POST /transcode  (multipart form fields: video [required], creator [optional], thumbnail [optional], platform [optional], deviceInfo [optional])
+app.post('/transcode', requireUploadAccess, upload.single('video'), async (req, res) => {
 
   const internalId = uuidv4().substring(0, 8); // Short ID for internal logging
   const startTime = Date.now();
@@ -1163,7 +1193,7 @@ app.post('/transcode', upload.single('video'), async (req, res) => {
         retryForm.append('pinataOptions', JSON.stringify(options));
 
         resp = await axios.post(
-          'https://api.pinata.cloud/pinning/pinFileToIPFS',
+          PIN_FILE_URL,
           retryForm,
           {
             headers: {
