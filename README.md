@@ -232,8 +232,12 @@ curl http://localhost:8080/stats
 
 ## Environment
 
-- `PINATA_JWT` (required) — Create in Pinata Dashboard → API Keys (JWT).
-- `PINATA_GATEWAY` (optional) — Defaults to `https://gateway.pinata.cloud/ipfs`.
+- `PINATA_JWT` (required) — Bearer token for the pinning API: a Pinata JWT, or a token from the self-hosted pinning service.
+- `PINATA_API_URL` (optional) — Pinning API base, default `https://api.pinata.cloud`. Set `https://pin.skatehive.app` to pin on Skatehive's own IPFS node (Pinata-compatible `pinFileToIPFS`; CIDs come out identical).
+- `PINATA_GATEWAY` (optional) — Gateway used in the returned URLs, default `https://ipfs.skatehive.app/ipfs`.
+- `ALLOW_ORIGINLESS` (optional) — default `true`. Requests without an `Origin` header (native mobile, server-to-server) are accepted. Set `false` once every such client sends `X-Skatehive-Upload-Key` (= `MOBILE_UPLOAD_TOKEN`); then a bare `curl` can no longer upload. Rejected requests are refused before the file is written to disk.
+- `MOBILE_UPLOAD_TOKEN` (optional) — value expected in `X-Skatehive-Upload-Key`.
+- `DASHBOARD_TOKEN` (optional) — `GET /logs` hides client IP and device details unless the request carries `Authorization: Bearer <DASHBOARD_TOKEN>`.
 - `MAX_UPLOAD_MB` (optional) — Upload limit, default `512` (set to `200` on Mac Mini M4).
 - `MAX_CONCURRENT_JOBS` (optional) — Active `/transcode` jobs allowed at once, default `1`.
 - `FFMPEG_TIMEOUT_MS` (optional) — FFmpeg kill timeout, default `600000` (10 minutes).
