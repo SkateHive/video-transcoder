@@ -1,5 +1,5 @@
 # Simple ffmpeg + Node worker
-FROM node:20-bullseye-slim
+FROM node:20-bookworm-slim
 
 # Install ffmpeg and curl for health checks
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg curl ca-certificates \
