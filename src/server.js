@@ -231,9 +231,10 @@ app.use((req, res, next) => {
 const PORT = process.env.PORT || 8080;
 const PINATA_JWT = process.env.PINATA_JWT;
 const PINATA_GATEWAY = process.env.PINATA_GATEWAY || 'https://ipfs.skatehive.app/ipfs';
-// Pinning API base. Defaults to Pinata; point it at the self-hosted, Pinata-compatible service
-// (e.g. https://pin.skatehive.app) to move uploads off Pinata with no other change.
-const PINATA_API_URL = (process.env.PINATA_API_URL || 'https://api.pinata.cloud').replace(/\/+$/, '');
+// Pinning API base: Skatehive's own Pinata-compatible service by default. The Pinata
+// account is closed, so an instance without PINATA_API_URL must not fall back to it.
+// Set PINATA_API_URL only to point at another Pinata-compatible service.
+const PINATA_API_URL = (process.env.PINATA_API_URL || 'https://pin.skatehive.app').replace(/\/+$/, '');
 const PIN_FILE_URL = `${PINATA_API_URL}/pinning/pinFileToIPFS`;
 const PINATA_GROUP_VIDEOS = process.env.PINATA_GROUP_VIDEOS || null;
 // F3 (server-side thumbnails): shared secret guarding POST /thumbnail. The
