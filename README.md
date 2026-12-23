@@ -233,7 +233,7 @@ curl http://localhost:8080/stats
 ## Environment
 
 - `PINATA_JWT` (required) — Bearer token for the pinning API: a Pinata JWT, or a token from the self-hosted pinning service.
-- `PINATA_API_URL` (optional) — Pinning API base, default `https://api.pinata.cloud`. Set `https://pin.skatehive.app` to pin on Skatehive's own IPFS node (Pinata-compatible `pinFileToIPFS`; CIDs come out identical).
+- `PINATA_API_URL` (optional) — Pinning API base, default `https://pin.skatehive.app` (Skatehive's own IPFS node, Pinata-compatible `pinFileToIPFS`; CIDs come out identical). The Pinata account is closed, so there is no Pinata fallback. `PINATA_JWT` is the token for this service.
 - `PINATA_GATEWAY` (optional) — Gateway used in the returned URLs, default `https://ipfs.skatehive.app/ipfs`.
 - `ALLOW_ORIGINLESS` (optional) — default `true`. Requests without an `Origin` header (native mobile, server-to-server) are accepted. Set `false` once every such client sends `X-Skatehive-Upload-Key` (= `MOBILE_UPLOAD_TOKEN`); then a bare `curl` can no longer upload. Rejected requests are refused before the file is written to disk.
 - `MOBILE_UPLOAD_TOKEN` (optional) — value expected in `X-Skatehive-Upload-Key`.
